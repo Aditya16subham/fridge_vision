@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fridge Vision AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap');
+
+        body {
+            font-family: 'Outfit', sans-serif;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+
+<body class="bg-gradient-to-br from-gray-900 via-purple-900 to-violet-950 min-h-screen text-white">
+
+    <!-- Navigation -->
+    <nav class="p-4 glass sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-blue-500">
+                <i class="fa-solid fa-snowflake mr-2 text-teal-400"></i>Fridge Vision
+            </h1>
+            <button onclick="toggleSettings()" class="text-gray-300 hover:text-white transition">
+                <i class="fa-solid fa-gear text-xl"></i>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/80 hidden z-50 flex items-center justify-center">
+        <div class="glass p-8 rounded-2xl max-w-md w-full mx-4">
+            <h2 class="text-xl font-bold mb-4">Settings</h2>
+            <label class="block text-sm text-gray-400 mb-2">Gemini API Key</label>
+            <input type="password" id="apiKeyInput" placeholder="Enter your Gemini API Key"
+                class="w-full bg-gray-800 border border-gray-700 rounded-lg p-3 text-white focus:outline-none focus:border-teal-400">
+            <p class="text-xs text-gray-500 mt-2">Get your key from <a href="https://aistudio.google.com/app/apikey"
+                    target="_blank" class="text-teal-400 hover:underline">Google AI Studio</a></p>
+            <button onclick="saveApiKey()"
+                class="mt-6 w-full bg-teal-500 hover:bg-teal-600 text-white font-bold py-3 rounded-lg transition">
+                Save & Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-4 py-8 max-w-3xl">
+
+        <!-- Hero Section -->
+        <div class="text-center mb-10">
+            <h2 class="text-4xl md:text-5xl font-extrabold mb-4">What's in your fridge?</h2>
+            <p class="text-gray-300 text-lg">Snap a photo of your ingredients, and let AI become your personal chef.</p>
+        </div>
+
+        <!-- Upload Area -->
+        <div class="glass rounded-3xl p-8 mb-8 text-center border-dashed border-2 border-gray-600 hover:border-teal-400 transition cursor-pointer relative overflow-hidden group"
+            id="dropZone">
+            <input type="file" id="imageInput" accept="image/*" class="absolute inset-0 opacity-0 cursor-pointer z-10"
+                onchange="handleImageSelect(event)">
+
+            <div id="uploadPrompt" class="transition-opacity duration-300">
+                <div
+                    class="w-20 h-20 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4 group-hover:bg-teal-500/20 transition">
+                    <i class="fa-solid fa-camera text-3xl text-teal-400"></i>
+                </div>
+                <h3 class="text-xl font-semibold mb-2">Take a photo or upload</h3>
+                <p class="text-sm text-gray-400">Supports JPG, PNG</p>
+            </div>
+
+            <div id="previewContainer" class="hidden">
+                <img id="imagePreview" class="max-h-64 mx-auto rounded-lg shadow-2xl mb-4 object-cover" />
+                <button class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-sm">Change Image</button>
+            </div>
+        </div>
+
+        <!-- Action Button -->
+        <button onclick="generateRecipes()" id="generateBtn" disabled
+            class="w-full bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-400 hover:to-blue-500 text-white font-bold py-4 rounded-xl shadow-lg transform transition disabled:opacity-50 disabled:cursor-not-allowed text-lg flex items-center justify-center gap-2">
+            <span>Generate Recipes</span>
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+        </button>
+
+        <!-- Loading State -->
+        <div id="loader" class="hidden mt-12 text-center">
+            <div
+                class="inline-block w-12 h-12 border-4 border-teal-400 border-t-transparent rounded-full animate-spin mb-4">
+            </div>
+            <p class="text-teal-300 animate-pulse">Analyzing ingredients & crafting recipes...</p>
+        </div>
+
+        <!-- Results Section -->
+        <div id="results" class="mt-12 grid gap-6 hidden">
+            <!-- Recipes will be injected here -->
+        </div>
+
+    </main>
+
+    <script>
+        // --- Logic ---
+        const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=";
+        let selectedFile = null;
+
+        // Load API Key on start
+        window.addEventListener('DOMContentLoaded', () => {
+            let key = localStorage.getItem('gemini_api_key');
+            if (!key) {
+                document.getElementById('settingsModal').classList.remove('hidden');
+            } else {
+                document.getElementById('apiKeyInput').value = key;
+            }
+        });
+
+        function toggleSettings() {
+            document.getElementById('settingsModal').classList.toggle('hidden');
+        }
+
+        function saveApiKey() {
+            const key = document.getElementById('apiKeyInput').value.trim();
+            if (key) {
+                localStorage.setItem('gemini_api_key', key);
+                toggleSettings();
+            } else {
+                alert("Please enter a valid API Key");
+            }
+        }
+
+        function handleImageSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                selectedFile = file;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = document.getElementById('imagePreview');
+                    img.src = e.target.result;
+                    document.getElementById('uploadPrompt').classList.add('hidden');
+                    document.getElementById('previewContainer').classList.remove('hidden');
+                    document.getElementById('generateBtn').disabled = false;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        async function generateRecipes() {
+            const apiKey = localStorage.getItem('gemini_api_key');
+            if (!apiKey) {
+                toggleSettings();
+                return;
+            }
+
+            if (!selectedFile) return;
+
+            // UI Updates
+            const btn = document.getElementById('generateBtn');
+            const loader = document.getElementById('loader');
+            const results = document.getElementById('results');
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> Processing...';
+            loader.classList.remove('hidden');
+            results.classList.add('hidden');
+            results.innerHTML = '';
+
+            try {
+                // Convert image to Base64 (remove data:image/jpeg;base64, prefix)
+                const base64Data = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const base64String = reader.result.split(',')[1];
+                        resolve(base64String);
+                    };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(selectedFile);
+                });
+
+                // Prepare API Request Body for Gemini 2.5 Flash
+                const requestBody = {
+                    contents: [{
+                        parts: [
+                            { text: "Identify the ingredients in this image and suggest 3 creative, delicious recipes I can make with them. Return the response in strictly valid JSON format with this structure: [{ \"name\": \"Recipe Name\", \"time\": \"30 mins\", \"difficulty\": \"Easy\", \"ingredients\": [\"item 1\", \"item 2\"], \"instructions\": [\"step 1\", \"step 2\"] }]. Do not include markdown formatting like ```json." },
+                            {
+                                inline_data: {
+                                    mime_type: selectedFile.type,
+                                    data: base64Data
+                                }
+                            }
+                        ]
+                    }]
+                };
+
+                const response = await fetch(`${API_URL}${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestBody)
+                });
+
+                const data = await response.json();
+
+                if (data.error) throw new Error(data.error.message);
+                if (!data.candidates || !data.candidates[0].content) throw new Error("No response from AI");
+
+                let rawText = data.candidates[0].content.parts[0].text;
+                console.log("Raw AI Response:", rawText); // Debugging
+
+                // Clean up markdown if Gemini adds it despite instructions
+                rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
+
+                let recipes;
+                try {
+                    recipes = JSON.parse(rawText);
+                } catch (e) {
+                    console.error("Failed to parse JSON:", rawText);
+                    // Try to fix common JSON errors (naive approach)
+                    const jsonMatch = rawText.match(/\[.*\]/s);
+                    if (jsonMatch) {
+                        recipes = JSON.parse(jsonMatch[0]);
+                    } else {
+                        throw new Error("AI returned invalid JSON. Try again.");
+                    }
+                }
+
+                renderRecipes(recipes);
+
+            } catch (error) {
+                console.error(error);
+                alert("Error: " + error.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<span>Generate Recipes</span><i class="fa-solid fa-wand-magic-sparkles"></i>';
+                loader.classList.add('hidden');
+            }
+        }
+
+        function renderRecipes(recipes) {
+            const results = document.getElementById('results');
+            results.innerHTML = ''; // Clear previous results
+            results.classList.remove('hidden');
+
+            if (!Array.isArray(recipes)) {
+                results.innerHTML = '<p class="text-red-400">Error: Received unexpected data format.</p>';
+                return;
+            }
+
+            recipes.forEach((recipe, index) => {
+                const delay = index * 100;
+                const card = document.createElement('div');
+                card.className = `glass rounded-2xl p-6 transform transition hover:scale-105 duration-300 animate-fade-in-up`;
+                // Add keyframe animation in CSS or inline style for fade-in
+                card.style.animation = `fadeInUp 0.5s ease-out forwards ${delay}ms`;
+                card.style.opacity = '0'; // Initial state for animation
+
+                const ingredientsList = recipe.ingredients.map(ing =>
+                    `<span class="bg-gray-800 text-gray-300 px-2 py-1 rounded text-sm">${ing}</span>`
+                ).join('');
+
+                const instructionsList = recipe.instructions.map(step =>
+                    `<li>${step}</li>`
+                ).join('');
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start mb-4">
+                        <h3 class="text-2xl font-bold text-teal-300">${recipe.name}</h3>
+                        <span class="bg-teal-500/20 text-teal-300 px-3 py-1 rounded-full text-xs font-semibold border border-teal-500/30 whitespace-nowrap ml-2">
+                            ${recipe.time} • ${recipe.difficulty}
+                        </span>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Ingredients</h4>
+                        <div class="flex flex-wrap gap-2">
+                            ${ingredientsList}
+                        </div>
+                    </div>
+
+                    <div>
+                        <h4 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Instructions</h4>
+                        <ol class="list-decimal list-inside text-gray-300 space-y-2 text-sm">
+                            ${instructionsList}
+                        </ol>
+                    </div>
+                `;
+                results.appendChild(card);
+            });
+
+            // Scroll to results
+            setTimeout(() => {
+                results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 100);
+        }
+    </script>
+    <style>
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</body>
+
+</html>
